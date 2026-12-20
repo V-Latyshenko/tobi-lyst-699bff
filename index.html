@@ -19,7 +19,7 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#21161a;--bg2:#2b1d22;--paper:#33242a;--ink:#f8e7df;--soft:#cdaea5;--rose:#f290a1;--peach:#6b4148;--line:#4a3238;--cv1:#45292f;--cv2:#2c1a1f;--cv3:#1d1215;--bk:rgba(242,144,161,.16)}}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Manrope,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:lining-nums}
+body{margin:0;touch-action:manipulation;background:var(--bg);color:var(--ink);font:16.5px/1.6 Manrope,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:lining-nums}
 h1,h2,b,.w{font-variant-numeric:lining-nums}
 body.locked{overflow:hidden;height:100%}
 img,video{max-width:100%;display:block}
@@ -36,6 +36,7 @@ p{margin:0 0 1em}
 .btn{font:700 17px/1 Manrope,sans-serif;border:0;border-radius:999px;padding:17px 28px;min-height:52px;background:var(--rose);color:#fff;cursor:pointer;box-shadow:0 8px 24px -8px rgba(207,79,102,.6);display:inline-flex;align-items:center;gap:10px;transition:transform .15s}
 .btn:active{transform:scale(.96)}
 .btn svg{width:20px;height:20px;fill:currentColor}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button:focus-visible{outline:3px solid var(--rose);outline-offset:3px}
 .link{background:none;border:0;color:var(--soft);font:600 15px Manrope,sans-serif;text-decoration:underline;padding:12px;min-height:44px;cursor:pointer}
 .chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
@@ -416,6 +417,7 @@ function fill(){
   $('pick').hidden = !!role;
   $('go').hidden = !role;
   chips($('chips')); chips($('chips2'));
+  if (hugs && !hugTapped) set('hugmsg', `${hugLabel(hugs)} — я їх пам’ятаю`);
 }
 
 function setRole(id, fromUser){
@@ -428,27 +430,31 @@ function setRole(id, fromUser){
 /* ---------- hearts fx ---------- */
 const cv = $('fx'), cx = cv.getContext('2d'), HP = new Path2D(HEART);
 let parts = [], raf = 0;
-function size(){ const d = Math.min(devicePixelRatio || 1, 2); cv.width = innerWidth * d; cv.height = innerHeight * d; cx.setTransform(d, 0, 0, d, 0, 0); }
+let CW = 0, CH = 0;
+function size(){ const d = Math.min(devicePixelRatio || 1, 2); CW = cv.clientWidth || innerWidth; CH = cv.clientHeight || innerHeight; cv.width = Math.round(CW * d); cv.height = Math.round(CH * d); cx.setTransform(d, 0, 0, d, 0, 0); }
 addEventListener('resize', size); size();
 const COL = ['#e46a7f', '#f29aa8', '#f6c4b4', '#ffffff', '#cf4f66', '#fbd9df'];
 function burst(x, y, n, up){
   if (rm) return;
+  if (parts.length > 180) n = Math.max(6, Math.round(n / 3)); // часті тапи — менше нових сердечок
   for (let i = 0; i < n; i++){
     const a = up ? -Math.PI / 2 + (Math.random() - .5) * 1.6 : Math.random() * Math.PI * 2, s = 3 + Math.random() * (up ? 9 : 7);
     parts.push({x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - (up ? 2 : 3), r: 7 + Math.random() * 11, rot: (Math.random() - .5) * .8, vr: (Math.random() - .5) * .08, c: COL[i % COL.length], l: 1});
   }
+  if (parts.length > 260) parts.splice(0, parts.length - 260);
   if (!raf) raf = requestAnimationFrame(loop);
 }
+function wipe(){ cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height); cx.restore(); }
 function loop(){
-  cx.clearRect(0, 0, innerWidth, innerHeight);
-  parts = parts.filter(p => p.l > 0 && p.y < innerHeight + 60);
+  wipe();
+  parts = parts.filter(p => p.l > 0 && p.y < CH + 60);
   for (const p of parts){
     p.vy += .16; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.l -= .009;
     cx.save(); cx.translate(p.x, p.y); cx.rotate(p.rot); const k = p.r / 12; cx.scale(k, k); cx.translate(-12, -12);
     cx.globalAlpha = Math.max(0, Math.min(1, p.l * 1.6)); cx.fillStyle = p.c; cx.fill(HP); cx.restore();
   }
   raf = parts.length ? requestAnimationFrame(loop) : 0;
-  if (!raf) cx.clearRect(0, 0, innerWidth, innerHeight);
+  if (!raf) wipe();
 }
 
 /* ---------- heartbeat sound + haptics (174 bpm) ---------- */
@@ -461,7 +467,7 @@ const PER = 60 / 174, LOOP = 91241 / 22050; // у файлі 12 ударів, к
 let playing = false, autoStop = 0, hTimer = 0, lastBeat = -1;
 function tap(){
   try {
-    if (navigator.vibrate) { navigator.vibrate(38); return; }
+    if (navigator.vibrate) { if (!navigator.userActivation || navigator.userActivation.hasBeenActive) navigator.vibrate(38); return; }
     // iPhone (iOS 18+): перемикач-checkbox дає легкий тактильний відгук
     const l = document.createElement('label'), i = document.createElement('input');
     i.type = 'checkbox'; i.setAttribute('switch', ''); l.ariaHidden = 'true'; l.style.display = 'none';
@@ -613,15 +619,24 @@ $('steps').innerHTML = S.map(([w, t, s]) => {
 
 /* ---------- hugs ---------- */
 const MSG = ['Як тепло!', 'Ще, будь ласка!', 'Я все відчуваю', 'Найкращі обійми у світі', 'Обіймаю у відповідь!'];
+// Обійми запам’ятовуються на цьому пристрої: localStorage + cookie як запасний варіант
+const HK = 'tobi-lyst-hugs';
+const hugLabel = n => `Обіймів від ${R[role] && !R[role].pl ? 'тебе' : 'вас'}: ${n}`;
 let hugs = 0;
-try { hugs = +localStorage.getItem('hugs') || 0; } catch (e) {}
+try { hugs = Math.max(+localStorage.getItem(HK) || 0, +localStorage.getItem('hugs') || 0); } catch (e) {}
+try { const m = document.cookie.match(/(?:^|; )tobi_hugs=(\d+)/); if (m) hugs = Math.max(hugs, +m[1]); } catch (e) {}
+function saveHugs(){
+  try { localStorage.setItem(HK, hugs); } catch (_) {}
+  try { document.cookie = `tobi_hugs=${hugs}; max-age=34560000; path=/; SameSite=Lax`; } catch (_) {}
+}
+let hugTapped = false;
 $('hugbtn').addEventListener('click', e => {
-  hugs++;
-  try { localStorage.setItem('hugs', hugs); } catch (_) {}
+  hugs++; hugTapped = true;
+  saveHugs();
   const b = e.currentTarget.getBoundingClientRect();
   burst(b.left + b.width / 2, b.top, 26, true);
   tap();
-  set('hugmsg', `${MSG[(hugs - 1) % MSG.length]} · ${hugs} ${plural(hugs, 'обійми', 'обійми', 'обіймів')}`);
+  set('hugmsg', `${MSG[(hugs - 1) % MSG.length]} · ${hugLabel(hugs)}`);
 });
 
 /* ---------- start ---------- */
